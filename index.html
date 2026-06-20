@@ -134,7 +134,7 @@
     <p class="kits-intro">Cada propiedad necesita un kit distinto según tamaño, accesos y presupuesto. Pregúntanos por WhatsApp y te armamos la cotización exacta, sin compromiso.</p>
 
     <div class="kits-grid" id="kitsGrid">
-      <!-- Las tarjetas de kits se generan dinámicamente desde assets/js/kits-data.js -->
+      <!-- Las tarjetas de kits se generan dinámicamente desde Supabase -->
     </div>
 
     <div class="kits-empty" id="kitsEmpty" hidden>
@@ -267,7 +267,7 @@
       <button class="admin-tab" data-tab="certificaciones">🏅 Certificaciones</button>
     </div>
 
-    <p class="admin-panel-help">Los cambios se guardan en este navegador. Usa <strong>"Exportar todo"</strong> y sube los archivos a GitHub para que se vean en todos los dispositivos.</p>
+    <p class="admin-panel-help">Los cambios se guardan automáticamente y se ven al instante en cualquier dispositivo. No necesitas exportar ni subir nada.</p>
 
     <div class="admin-tab-content" id="tabKits">
       <div class="admin-kits-list" id="adminKitsList"></div>
@@ -279,10 +279,7 @@
       <div class="admin-kits-list" id="adminCertificacionesList"></div>
     </div>
 
-    <div class="admin-panel-footer">
-      <button class="btn btn-dark" id="adminExportBtn">Exportar todo</button>
-      <button class="btn btn-ghost-dark" id="adminResetBtn">Restaurar</button>
-    </div>
+    
   </div>
 </div>
 
@@ -370,7 +367,8 @@
   </div>
 </div>
 
-<script src="assets/js/kits-data.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="assets/js/supabase-config.js"></script>
 <script src="assets/js/main.js"></script>
 </body>
 </html>

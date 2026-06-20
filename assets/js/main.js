@@ -1,6 +1,5 @@
 /* =========================================================
-   ALARMASPRO SECURITY — main.js v2
-   Panel admin con kits, instalaciones y certificaciones.
+   ALARMASPRO SECURITY — main.js v3 (Supabase, tiempo real)
    ========================================================= */
 
 (function () {
@@ -9,10 +8,9 @@
   /* ---------- CONFIGURACIÓN ---------- */
   const WHATSAPP_NUMERO = "524424427233";
   const ADMIN_PASSWORD  = "Cctv#18";
-  const SK_KITS   = "alarmaspro_kits_v2";
-  const SK_INST   = "alarmaspro_instalaciones_v1";
-  const SK_CERT   = "alarmaspro_certificaciones_v1";
-  const SK_SES    = "alarmaspro_admin_session";
+  const SK_SES = "alarmaspro_admin_session";
+
+  const sb = supabaseClient;
 
   /* ---------- AÑO EN FOOTER ---------- */
   const yearEl = document.getElementById("year");
@@ -53,26 +51,27 @@
   }
 
   /* ========================================================
-     ALMACENAMIENTO GENÉRICO
+     ESTADO LOCAL (espejo de las tablas de Supabase)
   ======================================================== */
-  function loadData(key, fallback) {
-    try {
-      const raw = localStorage.getItem(key);
-      if (raw) return JSON.parse(raw);
-    } catch(e) {}
-    return JSON.parse(JSON.stringify(fallback || []));
-  }
-  function saveData(key, data) {
-    try { localStorage.setItem(key, JSON.stringify(data)); }
-    catch(e) { alert("No se pudo guardar. Almacenamiento lleno o deshabilitado."); }
+  let kitsState = [];
+  let instState = [];
+  let certState = [];
+
+  /* ========================================================
+     SUBIDA DE IMÁGENES A SUPABASE STORAGE
+  ======================================================== */
+  async function subirImagen(file, carpeta) {
+    const ext = file.name.split(".").pop();
+    const nombreArchivo = carpeta + "/" + Date.now() + "_" + Math.random().toString(36).slice(2, 8) + "." + ext;
+    const { data, error } = await sb.storage.from(SUPABASE_BUCKET).upload(nombreArchivo, file, { upsert: false });
+    if (error) { alert("Error subiendo imagen: " + error.message); return null; }
+    const { data: urlData } = sb.storage.from(SUPABASE_BUCKET).getPublicUrl(data.path);
+    return urlData.publicUrl;
   }
 
   /* ========================================================
      KITS
   ======================================================== */
-  const BASE_KITS = (typeof KITS_DATA !== "undefined") ? KITS_DATA : (window.KITS_DATA || []);
-  let kitsState = loadData(SK_KITS, BASE_KITS);
-
   const kitsGrid  = document.getElementById("kitsGrid");
   const kitsEmpty = document.getElementById("kitsEmpty");
 
@@ -94,10 +93,10 @@
       const card = document.createElement("article");
       card.className = "kit-card";
       const imgWrap = document.createElement("div");
-      if (kit.imagen) {
+      if (kit.imagen_url) {
         imgWrap.className = "kit-card-img";
         const img = document.createElement("img");
-        img.src = kit.imagen; img.alt = kit.nombre || "Kit"; img.loading = "lazy";
+        img.src = kit.imagen_url; img.alt = kit.nombre || "Kit"; img.loading = "lazy";
         imgWrap.appendChild(img);
       } else {
         imgWrap.className = "kit-card-img no-img";
@@ -122,18 +121,14 @@
     });
   }
 
+  async function fetchKits() {
+    const { data, error } = await sb.from("kits").select("*").order("orden", { ascending: true }).order("id", { ascending: true });
+    if (!error) { kitsState = data || []; renderPublicKits(); if (!adminPanel.hidden && activeTab === "kits") renderAdminKits(); }
+  }
+
   /* ========================================================
      INSTALACIONES
   ======================================================== */
-  const BASE_INST = [
-    { id:"inst_1", desc:"Instalación de domo motorizado + reflector sobre poste",         imagen:"assets/img/foto_instalacion1.jpg"  },
-    { id:"inst_2", desc:"Punto doble de vigilancia con identificación de la marca",         imagen:"assets/img/foto_camaras_dobles1.jpg"},
-    { id:"inst_3", desc:"Cámara de fachada con señalización disuasiva",                    imagen:"assets/img/foto_camara_letrero.jpg" },
-    { id:"inst_4", desc:"Conexión protegida en caja IP65 para intemperie",                 imagen:"assets/img/foto_caja_camara.jpg"    },
-    { id:"inst_5", desc:"Punto de vigilancia en azotea con domo y cámara fija",            imagen:"assets/img/foto_instalacion2.jpg"   },
-  ];
-  let instState = loadData(SK_INST, BASE_INST);
-
   const trabajosGrid = document.getElementById("trabajosGrid");
 
   function renderPublicInstalaciones() {
@@ -143,25 +138,22 @@
       const fig = document.createElement("figure");
       fig.className = "trabajo-item";
       const img = document.createElement("img");
-      img.src = item.imagen; img.alt = item.desc || "Instalación"; img.loading = "lazy";
+      img.src = item.imagen_url; img.alt = item.descripcion || "Instalación"; img.loading = "lazy";
       const cap = document.createElement("figcaption");
-      cap.textContent = item.desc || "";
+      cap.textContent = item.descripcion || "";
       fig.appendChild(img); fig.appendChild(cap);
       trabajosGrid.appendChild(fig);
     });
   }
 
+  async function fetchInstalaciones() {
+    const { data, error } = await sb.from("instalaciones").select("*").order("orden", { ascending: true }).order("id", { ascending: true });
+    if (!error) { instState = data || []; renderPublicInstalaciones(); if (!adminPanel.hidden && activeTab === "instalaciones") renderAdminInst(); }
+  }
+
   /* ========================================================
      CERTIFICACIONES
   ======================================================== */
-  const BASE_CERT = [
-    { id:"cert_1", empresa:"Dahua Technology",          nombre:"DHCA — Video Surveillance System Certified Engineer",        desc:"Certificación oficial Dahua para diseño, instalación y soporte de sistemas de videovigilancia IP.",                                                                                                     imagen:"assets/img/cert_dahua_ipvss.jpg"  },
-    { id:"cert_2", empresa:"Dahua Technology",          nombre:"DHCA — DoLynk Cloud Management System Certified Engineer",   desc:"Certificación oficial Dahua para administración y monitoreo de cámaras a través de plataforma en la nube.",                                                                                     imagen:"assets/img/cert_dahua_dolynk.jpg" },
-    { id:"cert_3", empresa:"Intec México · 50 aniversario", nombre:"Técnico Especialista Intec",                             desc:"Curso acreditado en instalación de interfón para casa y edificio, video portero, control de acceso con electroimán, cercas electrificadas y panel solar.",                                      imagen:"assets/img/diploma_intec.png"     },
-    { id:"cert_4", empresa:"Nalarm · Yonusa",           nombre:"Capacitación Comercial y Técnica en Cercas Electrificadas",  desc:"Capacitación especializada en soluciones de cercos electrificados de la marca Yonusa, aplicada en muros, malla ciclónica y remates con serpentina.",                                           imagen:"assets/img/diploma_nalarm.png"    },
-  ];
-  let certState = loadData(SK_CERT, BASE_CERT);
-
   const credencialesGrid = document.getElementById("credencialesGrid");
 
   function renderPublicCertificaciones() {
@@ -170,19 +162,41 @@
     certState.forEach(cert => {
       const art = document.createElement("article"); art.className = "credencial-card";
       const imgDiv = document.createElement("div"); imgDiv.className = "credencial-img";
-      if (cert.imagen) {
+      if (cert.imagen_url) {
         const img = document.createElement("img");
-        img.src = cert.imagen; img.alt = cert.nombre || "Certificado"; img.loading = "lazy";
+        img.src = cert.imagen_url; img.alt = cert.nombre || "Certificado"; img.loading = "lazy";
         imgDiv.appendChild(img);
       }
       const body = document.createElement("div"); body.className = "credencial-body";
       const tag = document.createElement("span"); tag.className = "credencial-tag"; tag.textContent = cert.empresa || "";
       const h3  = document.createElement("h3");   h3.textContent  = cert.nombre || "";
-      const p   = document.createElement("p");    p.textContent   = cert.desc || "";
+      const p   = document.createElement("p");    p.textContent   = cert.descripcion || "";
       body.appendChild(tag); body.appendChild(h3); body.appendChild(p);
       art.appendChild(imgDiv); art.appendChild(body);
       credencialesGrid.appendChild(art);
     });
+  }
+
+  async function fetchCertificaciones() {
+    const { data, error } = await sb.from("certificaciones").select("*").order("orden", { ascending: true }).order("id", { ascending: true });
+    if (!error) { certState = data || []; renderPublicCertificaciones(); if (!adminPanel.hidden && activeTab === "certificaciones") renderAdminCert(); }
+  }
+
+  /* ========================================================
+     TIEMPO REAL — Supabase Realtime
+     Si alguien cambia algo en cualquier dispositivo, todos
+     los demás dispositivos abiertos se actualizan solos.
+  ======================================================== */
+  function setupRealtime() {
+    sb.channel("public:kits")
+      .on("postgres_changes", { event: "*", schema: "public", table: "kits" }, fetchKits)
+      .subscribe();
+    sb.channel("public:instalaciones")
+      .on("postgres_changes", { event: "*", schema: "public", table: "instalaciones" }, fetchInstalaciones)
+      .subscribe();
+    sb.channel("public:certificaciones")
+      .on("postgres_changes", { event: "*", schema: "public", table: "certificaciones" }, fetchCertificaciones)
+      .subscribe();
   }
 
   /* ========================================================
@@ -232,8 +246,6 @@
   ======================================================== */
   const adminCloseBtn = document.getElementById("adminCloseBtn");
   const adminAddBtn   = document.getElementById("adminAddBtn");
-  const adminExportBtn= document.getElementById("adminExportBtn");
-  const adminResetBtn = document.getElementById("adminResetBtn");
 
   let activeTab = "kits";
 
@@ -245,7 +257,6 @@
 
   if (adminCloseBtn) adminCloseBtn.addEventListener("click", closeAdminPanel);
 
-  /* Pestañas */
   document.querySelectorAll(".admin-tab").forEach(btn => {
     btn.addEventListener("click", () => setTab(btn.dataset.tab));
   });
@@ -261,41 +272,11 @@
     if (tab === "certificaciones") renderAdminCert();
   }
 
-  /* Botón "+ Agregar" contextual */
   if (adminAddBtn) {
     adminAddBtn.addEventListener("click", () => {
       if (activeTab === "kits")          openKitEditor(null);
       if (activeTab === "instalaciones") openInstEditor(null);
       if (activeTab === "certificaciones") openCertEditor(null);
-    });
-  }
-
-  /* Exportar */
-  if (adminExportBtn) {
-    adminExportBtn.addEventListener("click", () => {
-      const header = "/* Generado desde el panel de AlarmasPro Security.\n   Reemplaza assets/js/kits-data.js y sube a GitHub. */\n\n";
-      const content = header
-        + "const KITS_DATA = " + JSON.stringify(kitsState, null, 2) + ";\n\n"
-        + "const INST_DATA = " + JSON.stringify(instState, null, 2) + ";\n\n"
-        + "const CERT_DATA = " + JSON.stringify(certState, null, 2) + ";\n";
-      const blob = new Blob([content], { type: "text/javascript" });
-      const url  = URL.createObjectURL(blob);
-      const a    = document.createElement("a");
-      a.href = url; a.download = "kits-data.js";
-      document.body.appendChild(a); a.click();
-      document.body.removeChild(a); URL.revokeObjectURL(url);
-    });
-  }
-
-  /* Restaurar */
-  if (adminResetBtn) {
-    adminResetBtn.addEventListener("click", () => {
-      if (!confirm("¿Restaurar los últimos cambios guardados en este navegador?")) return;
-      kitsState = loadData(SK_KITS, BASE_KITS);
-      instState = loadData(SK_INST, BASE_INST);
-      certState = loadData(SK_CERT, BASE_CERT);
-      setTab(activeTab);
-      renderPublicKits(); renderPublicInstalaciones(); renderPublicCertificaciones();
     });
   }
 
@@ -327,6 +308,12 @@
     container.appendChild(p);
   }
 
+  function renderLoading(container) {
+    container.innerHTML = "";
+    const p = document.createElement("p"); p.style.color = "var(--plata-real)"; p.textContent = "Guardando...";
+    container.appendChild(p);
+  }
+
   /* ========================================================
      ADMIN — KITS
   ======================================================== */
@@ -336,11 +323,10 @@
     adminKitsList.innerHTML = "";
     if (!kitsState.length) { renderEmpty(adminKitsList, 'Sin kits aún. Da clic en "+ Agregar".'); return; }
     kitsState.forEach(kit => {
-      adminKitsList.appendChild(buildAdminRow(kit.imagen, kit.nombre, kit.descripcion, () => openKitEditor(kit.id)));
+      adminKitsList.appendChild(buildAdminRow(kit.imagen_url, kit.nombre, kit.descripcion, () => openKitEditor(kit.id)));
     });
   }
 
-  /* editor kit */
   const kitEditOverlay = document.getElementById("kitEditOverlay");
   const kitEditClose   = document.getElementById("kitEditClose");
   const kitEditTitle   = document.getElementById("kitEditTitle");
@@ -353,16 +339,16 @@
   const kitEditSave    = document.getElementById("kitEditSaveBtn");
   const kitEditDel     = document.getElementById("kitEditDeleteBtn");
 
-  let editingKitId = null, pendingKitImg = null;
+  let editingKitId = null, pendingKitFile = null, pendingKitUrl = null;
 
   function openKitEditor(id) {
-    editingKitId = id; pendingKitImg = null;
+    editingKitId = id; pendingKitFile = null; pendingKitUrl = null;
     if (id) {
       const k = kitsState.find(x => x.id === id);
       kitEditTitle.textContent = "Editar kit";
       kitEditNombre.value = k.nombre || ""; kitEditDesc.value = k.descripcion || ""; kitEditTag.value = k.tag || "";
-      if (k.imagen) { kitEditPrev.src = k.imagen; kitEditPrev.hidden = false; kitEditVacio.hidden = true; pendingKitImg = k.imagen; }
-      else          { kitEditPrev.hidden = true;  kitEditVacio.hidden = false; }
+      if (k.imagen_url) { kitEditPrev.src = k.imagen_url; kitEditPrev.hidden = false; kitEditVacio.hidden = true; pendingKitUrl = k.imagen_url; }
+      else              { kitEditPrev.hidden = true; kitEditVacio.hidden = false; }
       kitEditDel.hidden = false;
     } else {
       kitEditTitle.textContent = "Agregar kit";
@@ -377,27 +363,37 @@
 
   if (kitEditImg) kitEditImg.addEventListener("change", () => {
     const f = kitEditImg.files[0]; if (!f) return;
+    pendingKitFile = f;
     const r = new FileReader(); r.onload = e => {
-      pendingKitImg = e.target.result; kitEditPrev.src = pendingKitImg; kitEditPrev.hidden = false; kitEditVacio.hidden = true;
+      kitEditPrev.src = e.target.result; kitEditPrev.hidden = false; kitEditVacio.hidden = true;
     }; r.readAsDataURL(f);
   });
 
-  if (kitEditSave) kitEditSave.addEventListener("click", () => {
+  if (kitEditSave) kitEditSave.addEventListener("click", async () => {
     const nombre = kitEditNombre.value.trim();
     if (!nombre) { alert("Ponle un nombre al kit."); return; }
-    if (editingKitId) {
-      const k = kitsState.find(x => x.id === editingKitId);
-      k.nombre = nombre; k.descripcion = kitEditDesc.value.trim(); k.tag = kitEditTag.value.trim(); k.imagen = pendingKitImg || "";
-    } else {
-      kitsState.push({ id:"kit_"+Date.now(), nombre, descripcion: kitEditDesc.value.trim(), tag: kitEditTag.value.trim(), imagen: pendingKitImg || "" });
+    kitEditSave.disabled = true; kitEditSave.textContent = "Guardando...";
+    let imagenUrl = pendingKitUrl;
+    if (pendingKitFile) {
+      const url = await subirImagen(pendingKitFile, "kits");
+      if (url) imagenUrl = url;
     }
-    saveData(SK_KITS, kitsState); renderAdminKits(); renderPublicKits(); kitEditOverlay.hidden = true;
+    const payload = { nombre, descripcion: kitEditDesc.value.trim(), tag: kitEditTag.value.trim(), imagen_url: imagenUrl || null };
+    let error;
+    if (editingKitId) { ({ error } = await sb.from("kits").update(payload).eq("id", editingKitId)); }
+    else { ({ error } = await sb.from("kits").insert(payload)); }
+    kitEditSave.disabled = false; kitEditSave.textContent = "Guardar kit";
+    if (error) { alert("Error guardando: " + error.message); return; }
+    kitEditOverlay.hidden = true;
+    await fetchKits();
   });
 
-  if (kitEditDel) kitEditDel.addEventListener("click", () => {
+  if (kitEditDel) kitEditDel.addEventListener("click", async () => {
     if (!editingKitId || !confirm("¿Eliminar este kit?")) return;
-    kitsState = kitsState.filter(x => x.id !== editingKitId);
-    saveData(SK_KITS, kitsState); renderAdminKits(); renderPublicKits(); kitEditOverlay.hidden = true;
+    const { error } = await sb.from("kits").delete().eq("id", editingKitId);
+    if (error) { alert("Error eliminando: " + error.message); return; }
+    kitEditOverlay.hidden = true;
+    await fetchKits();
   });
 
   /* ========================================================
@@ -409,7 +405,7 @@
     adminInstList.innerHTML = "";
     if (!instState.length) { renderEmpty(adminInstList, 'Sin fotos aún. Da clic en "+ Agregar".'); return; }
     instState.forEach(item => {
-      adminInstList.appendChild(buildAdminRow(item.imagen, item.desc, "", () => openInstEditor(item.id)));
+      adminInstList.appendChild(buildAdminRow(item.imagen_url, item.descripcion, "", () => openInstEditor(item.id)));
     });
   }
 
@@ -423,16 +419,16 @@
   const instEditSave    = document.getElementById("instEditSaveBtn");
   const instEditDel     = document.getElementById("instEditDeleteBtn");
 
-  let editingInstId = null, pendingInstImg = null;
+  let editingInstId = null, pendingInstFile = null, pendingInstUrl = null;
 
   function openInstEditor(id) {
-    editingInstId = id; pendingInstImg = null;
+    editingInstId = id; pendingInstFile = null; pendingInstUrl = null;
     if (id) {
       const item = instState.find(x => x.id === id);
       instEditTitle.textContent = "Editar foto";
-      instEditDescEl.value = item.desc || "";
-      if (item.imagen) { instEditPrev.src = item.imagen; instEditPrev.hidden = false; instEditVacio.hidden = true; pendingInstImg = item.imagen; }
-      else             { instEditPrev.hidden = true; instEditVacio.hidden = false; }
+      instEditDescEl.value = item.descripcion || "";
+      if (item.imagen_url) { instEditPrev.src = item.imagen_url; instEditPrev.hidden = false; instEditVacio.hidden = true; pendingInstUrl = item.imagen_url; }
+      else                 { instEditPrev.hidden = true; instEditVacio.hidden = false; }
       instEditDel.hidden = false;
     } else {
       instEditTitle.textContent = "Agregar foto";
@@ -446,26 +442,36 @@
 
   if (instEditImg) instEditImg.addEventListener("change", () => {
     const f = instEditImg.files[0]; if (!f) return;
+    pendingInstFile = f;
     const r = new FileReader(); r.onload = e => {
-      pendingInstImg = e.target.result; instEditPrev.src = pendingInstImg; instEditPrev.hidden = false; instEditVacio.hidden = true;
+      instEditPrev.src = e.target.result; instEditPrev.hidden = false; instEditVacio.hidden = true;
     }; r.readAsDataURL(f);
   });
 
-  if (instEditSave) instEditSave.addEventListener("click", () => {
-    if (!pendingInstImg) { alert("Selecciona una imagen."); return; }
-    if (editingInstId) {
-      const item = instState.find(x => x.id === editingInstId);
-      item.desc = instEditDescEl.value.trim(); item.imagen = pendingInstImg;
-    } else {
-      instState.push({ id:"inst_"+Date.now(), desc: instEditDescEl.value.trim(), imagen: pendingInstImg });
+  if (instEditSave) instEditSave.addEventListener("click", async () => {
+    if (!pendingInstFile && !pendingInstUrl) { alert("Selecciona una imagen."); return; }
+    instEditSave.disabled = true; instEditSave.textContent = "Guardando...";
+    let imagenUrl = pendingInstUrl;
+    if (pendingInstFile) {
+      const url = await subirImagen(pendingInstFile, "instalaciones");
+      if (url) imagenUrl = url;
     }
-    saveData(SK_INST, instState); renderAdminInst(); renderPublicInstalaciones(); instEditOverlay.hidden = true;
+    const payload = { descripcion: instEditDescEl.value.trim(), imagen_url: imagenUrl };
+    let error;
+    if (editingInstId) { ({ error } = await sb.from("instalaciones").update(payload).eq("id", editingInstId)); }
+    else { ({ error } = await sb.from("instalaciones").insert(payload)); }
+    instEditSave.disabled = false; instEditSave.textContent = "Guardar foto";
+    if (error) { alert("Error guardando: " + error.message); return; }
+    instEditOverlay.hidden = true;
+    await fetchInstalaciones();
   });
 
-  if (instEditDel) instEditDel.addEventListener("click", () => {
+  if (instEditDel) instEditDel.addEventListener("click", async () => {
     if (!editingInstId || !confirm("¿Eliminar esta foto?")) return;
-    instState = instState.filter(x => x.id !== editingInstId);
-    saveData(SK_INST, instState); renderAdminInst(); renderPublicInstalaciones(); instEditOverlay.hidden = true;
+    const { error } = await sb.from("instalaciones").delete().eq("id", editingInstId);
+    if (error) { alert("Error eliminando: " + error.message); return; }
+    instEditOverlay.hidden = true;
+    await fetchInstalaciones();
   });
 
   /* ========================================================
@@ -477,7 +483,7 @@
     adminCertList.innerHTML = "";
     if (!certState.length) { renderEmpty(adminCertList, 'Sin certificaciones aún. Da clic en "+ Agregar".'); return; }
     certState.forEach(cert => {
-      adminCertList.appendChild(buildAdminRow(cert.imagen, cert.nombre, cert.empresa, () => openCertEditor(cert.id)));
+      adminCertList.appendChild(buildAdminRow(cert.imagen_url, cert.nombre, cert.empresa, () => openCertEditor(cert.id)));
     });
   }
 
@@ -493,16 +499,16 @@
   const certEditSave    = document.getElementById("certEditSaveBtn");
   const certEditDel     = document.getElementById("certEditDeleteBtn");
 
-  let editingCertId = null, pendingCertImg = null;
+  let editingCertId = null, pendingCertFile = null, pendingCertUrl = null;
 
   function openCertEditor(id) {
-    editingCertId = id; pendingCertImg = null;
+    editingCertId = id; pendingCertFile = null; pendingCertUrl = null;
     if (id) {
       const cert = certState.find(x => x.id === id);
       certEditTitle.textContent = "Editar certificación";
-      certEditEmpresa.value = cert.empresa || ""; certEditNombre.value = cert.nombre || ""; certEditDescEl.value = cert.desc || "";
-      if (cert.imagen) { certEditPrev.src = cert.imagen; certEditPrev.hidden = false; certEditVacio.hidden = true; pendingCertImg = cert.imagen; }
-      else             { certEditPrev.hidden = true; certEditVacio.hidden = false; }
+      certEditEmpresa.value = cert.empresa || ""; certEditNombre.value = cert.nombre || ""; certEditDescEl.value = cert.descripcion || "";
+      if (cert.imagen_url) { certEditPrev.src = cert.imagen_url; certEditPrev.hidden = false; certEditVacio.hidden = true; pendingCertUrl = cert.imagen_url; }
+      else                 { certEditPrev.hidden = true; certEditVacio.hidden = false; }
       certEditDel.hidden = false;
     } else {
       certEditTitle.textContent = "Agregar certificación";
@@ -517,35 +523,46 @@
 
   if (certEditImg) certEditImg.addEventListener("change", () => {
     const f = certEditImg.files[0]; if (!f) return;
+    pendingCertFile = f;
     const r = new FileReader(); r.onload = e => {
-      pendingCertImg = e.target.result; certEditPrev.src = pendingCertImg; certEditPrev.hidden = false; certEditVacio.hidden = true;
+      certEditPrev.src = e.target.result; certEditPrev.hidden = false; certEditVacio.hidden = true;
     }; r.readAsDataURL(f);
   });
 
-  if (certEditSave) certEditSave.addEventListener("click", () => {
+  if (certEditSave) certEditSave.addEventListener("click", async () => {
     const nombre = certEditNombre.value.trim();
     if (!nombre) { alert("Ponle un nombre al certificado."); return; }
-    if (editingCertId) {
-      const cert = certState.find(x => x.id === editingCertId);
-      cert.empresa = certEditEmpresa.value.trim(); cert.nombre = nombre; cert.desc = certEditDescEl.value.trim(); cert.imagen = pendingCertImg || "";
-    } else {
-      certState.push({ id:"cert_"+Date.now(), empresa: certEditEmpresa.value.trim(), nombre, desc: certEditDescEl.value.trim(), imagen: pendingCertImg || "" });
+    certEditSave.disabled = true; certEditSave.textContent = "Guardando...";
+    let imagenUrl = pendingCertUrl;
+    if (pendingCertFile) {
+      const url = await subirImagen(pendingCertFile, "certificaciones");
+      if (url) imagenUrl = url;
     }
-    saveData(SK_CERT, certState); renderAdminCert(); renderPublicCertificaciones(); certEditOverlay.hidden = true;
+    const payload = { empresa: certEditEmpresa.value.trim(), nombre, descripcion: certEditDescEl.value.trim(), imagen_url: imagenUrl || null };
+    let error;
+    if (editingCertId) { ({ error } = await sb.from("certificaciones").update(payload).eq("id", editingCertId)); }
+    else { ({ error } = await sb.from("certificaciones").insert(payload)); }
+    certEditSave.disabled = false; certEditSave.textContent = "Guardar certificación";
+    if (error) { alert("Error guardando: " + error.message); return; }
+    certEditOverlay.hidden = true;
+    await fetchCertificaciones();
   });
 
-  if (certEditDel) certEditDel.addEventListener("click", () => {
+  if (certEditDel) certEditDel.addEventListener("click", async () => {
     if (!editingCertId || !confirm("¿Eliminar esta certificación?")) return;
-    certState = certState.filter(x => x.id !== editingCertId);
-    saveData(SK_CERT, certState); renderAdminCert(); renderPublicCertificaciones(); certEditOverlay.hidden = true;
+    const { error } = await sb.from("certificaciones").delete().eq("id", editingCertId);
+    if (error) { alert("Error eliminando: " + error.message); return; }
+    certEditOverlay.hidden = true;
+    await fetchCertificaciones();
   });
 
   /* ========================================================
      INICIALIZACIÓN
   ======================================================== */
   setupWaLinks();
-  renderPublicKits();
-  renderPublicInstalaciones();
-  renderPublicCertificaciones();
+  fetchKits();
+  fetchInstalaciones();
+  fetchCertificaciones();
+  setupRealtime();
 
 })();
